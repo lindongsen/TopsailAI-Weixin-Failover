@@ -20,14 +20,36 @@ PYCACHE := $(TMP_DIR)/pycache
 COVERAGE_FILE := $(TMP_DIR)/.coverage
 
 PACKAGE := topsailai-weixin-failover
-VERSION := $(shell sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' pyproject.toml | head -1)
+
+# ---- Version contract -------------------------------------------------------
+# VERSION at the repository root is the single source of truth for the product
+# version. It holds the base version only, for example 0.1.0, and it does not
+# move during development; only a release changes it.
+BASE_VERSION := $(shell cat VERSION 2>/dev/null || echo "0.0.0")
+
+# Development build version: <base>-0.dev<commit-timestamp>.<short-commit>
+# The timestamp comes from the commit, not from the build clock, so one commit
+# produces one version on every machine and a clock step cannot invert the
+# ordering. The revision starts with '0' so a development build sorts below its
+# own release, whose revision starts with a non-zero digit.
+COMMIT_TS := $(shell TZ=UTC git log -1 --format=%cd --date=format:%Y%m%d%H%M%S 2>/dev/null || echo "00000000000000")
+COMMIT_SHORT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+DEV_VERSION := $(BASE_VERSION)-0.dev$(COMMIT_TS).$(COMMIT_SHORT)
+
+# Release version: <base>-<revision>, revision defaults to 1.
+REVISION ?= 1
+
 ARCH := all
 INSTALL_DIR := /opt/$(PACKAGE)
 
 DIST_DIR := $(PROJECT_DIR)/dist
 STAGE_DIR := $(TMP_DIR)/deb
 STAGE_ROOT := $(STAGE_DIR)/$(PACKAGE)
-DEB_FILE := $(DIST_DIR)/$(PACKAGE)_$(VERSION)_$(ARCH).deb
+
+# The deb file name depends on which version is being built.
+# `make deb` (development) uses DEV_VERSION; `make release` overrides PKG_VERSION.
+PKG_VERSION ?= $(DEV_VERSION)
+DEB_FILE := $(DIST_DIR)/$(PACKAGE)_$(PKG_VERSION)_$(ARCH).deb
 
 # Payload: runtime source, the unit templates, the operator installer and the
 # configuration template. Tests, the virtual environment, the task ledger and
@@ -53,11 +75,14 @@ PAYLOAD_SCRIPTS := \
 PAYLOAD_DOCS := \
 	docs/Contract.md \
 	docs/Deployment.md \
+	docs/DEVELOPMENT.md \
 	docs/Environment_Variables.md \
 	docs/PRD.md
 
 PAYLOAD_DATA := \
 	README.md \
+	README.zh-TW.md \
+	VERSION \
 	pyproject.toml \
 	uv.lock \
 	config/failover.env.example
@@ -83,7 +108,7 @@ FORBIDDEN_DIRS := \
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test coverage package deb verify-package install-primary install-secondary deploy clean
+.PHONY: help build test coverage package deb verify-package install-primary install-secondary deploy clean sync-check version release release-dry-run archive
 
 help:
 	@echo "Targets:"
@@ -91,11 +116,16 @@ help:
 	@echo "  test               run the unit test suite"
 	@echo "  coverage           run the unit suite with a coverage report"
 	@echo "  package            assemble the .deb tree under .tmp/deb"
-	@echo "  deb                package and build $(DEB_FILE)"
+	@echo "  deb                development build: $(PACKAGE)_$(DEV_VERSION)_$(ARCH).deb"
 	@echo "  verify-package     list the package contents and prove no secret ships"
 	@echo "  install-primary    install the primary unit on this host"
 	@echo "  install-secondary  install the secondary unit on this host"
 	@echo "  deploy             copy the .deb to DEPLOY_HOST and install it"
+	@echo "  sync-check         refuse when pyproject.toml version diverges from VERSION"
+	@echo "  version            print the version strings this checkout produces"
+	@echo "  release            release build: $(PACKAGE)_$(BASE_VERSION)-$(REVISION)_$(ARCH).deb, tag v$(BASE_VERSION), push"
+	@echo "  release-dry-run    rehearsal for release: checks and prints, creates nothing"
+	@echo "  archive            copy the built package to ARCHIVE_DIR (no default; must be passed)"
 	@echo "  clean              remove dist and the temporary folder"
 
 build:
@@ -132,7 +162,7 @@ package:
 		exit 1; \
 	fi; \
 	echo "[package] ok: every module is listed"
-	@echo "[package] staging $(PACKAGE) $(VERSION) into $(STAGE_ROOT)"
+	@echo "[package] staging $(PACKAGE) $(PKG_VERSION) into $(STAGE_ROOT)"
 	@rm -rf "$(STAGE_DIR)"
 	@mkdir -p "$(STAGE_ROOT)$(INSTALL_DIR)" "$(STAGE_ROOT)/DEBIAN"
 	@for file in $(PAYLOAD); do \
@@ -144,7 +174,7 @@ package:
 	@install -m 0644 deploy/deb/control "$(STAGE_ROOT)/DEBIAN/control"
 	@install -m 0755 deploy/deb/postinst "$(STAGE_ROOT)/DEBIAN/postinst"
 	@install -m 0755 deploy/deb/postrm "$(STAGE_ROOT)/DEBIAN/postrm"
-	@sed -i -e "s|__VERSION__|$(VERSION)|g" -e "s|__ARCH__|$(ARCH)|g" \
+	@sed -i -e "s|__VERSION__|$(PKG_VERSION)|g" -e "s|__ARCH__|$(ARCH)|g" \
 		-e "s|__INSTALL_DIR__|$(INSTALL_DIR)|g" "$(STAGE_ROOT)/DEBIAN/control"
 	@sed -i -e "s|__INSTALL_DIR__|$(INSTALL_DIR)|g" \
 		"$(STAGE_ROOT)/DEBIAN/postinst" \
@@ -245,3 +275,60 @@ clean:
 	@echo "[clean] removing $(DIST_DIR) and $(TMP_DIR)"
 	@rm -rf "$(DIST_DIR)" "$(TMP_DIR)"
 	@echo "[clean] done"
+
+# Refuse when pyproject.toml version diverges from the VERSION file.
+# pyproject.toml carries a duplicate because uv requires the field; this target
+# makes the divergence visible instead of silent.
+sync-check:
+	@pyproject_version="$$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' pyproject.toml | head -1)"; \
+	if [ "$$pyproject_version" != "$(BASE_VERSION)" ]; then \
+		echo "[sync-check] FAIL: pyproject.toml version ($$pyproject_version) != VERSION ($(BASE_VERSION))" >&2; \
+		exit 1; \
+	fi; \
+	echo "[sync-check] ok: pyproject.toml and VERSION agree on $(BASE_VERSION)"
+
+# Print the version strings this checkout would produce, so a wrong value is
+# visible before an artifact exists.
+version:
+	@echo "product version: $(BASE_VERSION)"
+	@echo "dev version:     $(DEV_VERSION)"
+	@echo "release version: $(BASE_VERSION)-$(REVISION)"
+	@echo "commit:          $(COMMIT_SHORT)"
+
+# Archive root. Deliberately no default: a silent default turns "forgot to pass
+# it" into "archived somewhere nobody knows", which is the same as not
+# archiving. An empty value fails instead.
+ARCHIVE_DIR ?=
+RELEASE_ARCHIVE_ROOT ?= /opt/artifacts
+
+# Archive the packages already in dist. Separate from `deb` on purpose: a
+# development build carries a timestamped version, so archiving every one of
+# them would accumulate a directory per build.
+archive:
+	@if [ -z "$(ARCHIVE_DIR)" ]; then \
+		echo "[archive] ERROR: ARCHIVE_DIR is empty; pass ARCHIVE_DIR=<absolute path>" >&2; \
+		exit 1; \
+	fi
+	@sh scripts/archive-artifacts.sh \
+		--deb-dir "$(DIST_DIR)" \
+		--archive-root "$(ARCHIVE_DIR)" \
+		--project $(PACKAGE)
+
+# Release one version: build the package with the release version, archive it,
+# create the annotated tag v0.x.y and push it. The whole chain lives in
+# scripts/release.sh, and this recipe contains no `$(MAKE)`. That is deliberate
+# and load-bearing: make executes a recipe line containing `$(MAKE)` even under
+# `-n`, so a release target written that way would create and push the tag
+# during a dry run. With the chain in a script, `make -n release` prints one
+# line and executes nothing.
+#
+# Rehearse with `make release-dry-run`, which performs every read-only check and
+# prints the commands without running them.
+release:
+	@sh scripts/release.sh $(REVISION)
+
+# release-dry-run is the rehearsal for release. It proves the conditions hold
+# and the version is right; it proves nothing about whether the build succeeds
+# or the push is accepted.
+release-dry-run:
+	@sh scripts/release.sh --dry-run $(REVISION)

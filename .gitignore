@@ -1,13 +1,20 @@
 # Author: DawsonLin
-# Purpose: Keep this project's dependency lock file in the repository.
+# Purpose: Keep build scratch and the operator configuration out of the
+# repository, and keep the dependency lock file in it.
 #
-# The repository root ignores every *.lock file, because most lock files in this
-# tree are runtime artefacts. A dependency lock file is different: it pins the
-# exact versions both hosts install, so committing it is what makes the two
-# deployments identical. Re-including it here keeps the root rule untouched for
-# every other project in the tree.
+# uv.lock is source here: it pins the exact versions both hosts install, so
+# committing it is what makes the two deployments identical.
 !uv.lock
 
 # The operator configuration carries the shared secret, so it must never be
 # committed. Only the template is tracked.
 config/failover.env
+
+# Build scratch: bytecode, the coverage data file and the staged package tree.
+# `make test` and `make deb` write here, so an unignored .tmp would leave the
+# tree dirty after every build and block a release.
+.tmp/
+
+# Built packages. `make deb` and `make release` write here; an archive is a
+# record kept outside the checkout, never a tracked file.
+dist/

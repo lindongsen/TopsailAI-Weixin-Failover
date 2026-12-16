@@ -1,9 +1,9 @@
 ---
 maintainer: AI
 author: DawsonLin
-workspace: /work/topsailai-weixin-failover
-ProjectFolder: /work/topsailai-weixin-failover
-ProjectRootFolder: /work
+workspace: .
+ProjectFolder: .
+ProjectRootFolder: .
 ProjectCode: TOPSAILAI_WEIXIN_FAILOVER
 programming_language: python
 ---

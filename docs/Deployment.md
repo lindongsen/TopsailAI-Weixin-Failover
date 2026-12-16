@@ -1,9 +1,9 @@
 ---
 maintainer: AI
 author: DawsonLin
-workspace: /work/topsailai-weixin-failover
-ProjectFolder: /work/topsailai-weixin-failover
-ProjectRootFolder: /work
+workspace: .
+ProjectFolder: .
+ProjectRootFolder: .
 ProjectCode: TOPSAILAI_WEIXIN_FAILOVER
 programming_language: python
 ---
@@ -356,14 +356,12 @@ owns a session it does not have.
 
 Two rules still apply to this file:
 
-- **It is tracked by git.** `.gitignore` deliberately does not ignore `.state/`,
-  so the token is in the repository and in `origin/main`. Treat the repository as
-  secret material, and do not export the tree to anyone who should not hold the
-  token.
-- **`git archive` is unsafe here.** It includes tracked files, so
-  `.state/credentials.json` travels with any source export. Never use
-  `git archive` to hand this project to another host; copy the working tree or
-  use `rsync` with an explicit exclude list.
+- **It is never tracked by git.** The bridge state directory is ignored by the
+  bridge repository, so the token stays on the host that owns it. Never commit
+  it, and never copy it into a source export.
+- **A source export does not carry it.** The file lives outside the repository,
+  so `git archive` and a clean checkout contain no token. Copy it to the
+  secondary host explicitly, and only this file.
 
 Rotating the token means a new QR login on the primary and a fresh copy to the
 secondary. Both hosts must hold the same token, or the standby cannot serve.

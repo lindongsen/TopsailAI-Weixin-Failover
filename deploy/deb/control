@@ -1,0 +1,18 @@
+Source: topsailai-weixin-failover
+Section: net
+Priority: optional
+Maintainer: DawsonLin <lin_dongsen@126.com>
+Package: topsailai-weixin-failover
+Version: __VERSION__
+Architecture: __ARCH__
+Depends: python3, systemd, bash
+Recommends: uv
+Description: Primary-secondary failover coordinator for the WeChat bridge
+ Keeps exactly one host polling the WeChat bot. The primary serves WeChat and
+ proves it is alive; the secondary takes over when the proof stops and stands
+ down when it resumes.
+ .
+ The package installs the coordinator source, the systemd unit templates for
+ both roles, the operator installer and the configuration template under
+ __INSTALL_DIR__. It deliberately contains no shared secret: the operator
+ seeds config/failover.env on each host, and dpkg never owns that file.

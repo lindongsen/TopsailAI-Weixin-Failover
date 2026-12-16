@@ -1,0 +1,37 @@
+#!/bin/bash
+# Author: DawsonLin
+# Email: lin_dongsen@126.com
+# Created: 2026-11-26
+# Purpose: Keep the operator configuration and the installed units on removal.
+#
+# config/failover.env holds the shared secret. Deleting it would force a
+# coordinated re-provisioning of both hosts, so it survives both `remove` and
+# `purge`. Removing it is an explicit operator action, not a side effect of
+# uninstalling the package.
+#
+# The systemd units are installed by scripts/install-service.sh into
+# /etc/systemd/system, which dpkg does not track. They are left in place so a
+# reinstall does not silently change which role this host runs; the operator
+# removes them explicitly.
+
+set -euo pipefail
+
+INSTALL_DIR="__INSTALL_DIR__"
+CONFIG_FILE="${INSTALL_DIR}/config/failover.env"
+
+function log() {
+    echo "[topsailai-weixin-failover] $*"
+}
+
+case "${1:-}" in
+    remove|purge)
+        if [[ -f "${CONFIG_FILE}" ]]; then
+            log "preserving ${CONFIG_FILE}; it holds the shared secret"
+            log "delete it manually only when this host should leave the pair"
+        fi
+        ;;
+    upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+esac
+
+exit 0

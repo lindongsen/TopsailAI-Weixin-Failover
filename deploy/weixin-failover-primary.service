@@ -1,0 +1,32 @@
+# Author: DawsonLin
+# Purpose: Run the failover coordinator in the primary role on the serving host.
+#
+# The heartbeat must reflect whether the HOST is alive, not whether the listener
+# is alive. A crashed listener is restarted by systemd and needs no failover, so
+# this unit is independent of topsailai-weixin.service and is never stopped by a
+# listener restart.
+
+[Unit]
+Description=WeChat bridge failover coordinator (primary)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=__CONFIG_FILE__
+# The package is not installed into the environment: it has no build system and
+# no runtime dependencies, so the source tree is put on the import path instead.
+# This keeps the unit working on a host that cannot reach a package index.
+Environment=PYTHONPATH=__PROJECT_DIR__/src
+ExecStart=__UV__ run --quiet --project __PROJECT_DIR__ python -m weixin_failover.cli
+Restart=always
+RestartSec=5
+# The coordinator must outlive a listener restart, so it is never stopped by the
+# bridge unit. A stop here is an operator action.
+# Shutdown releases the bridge, and BridgeControl waits up to 40 s for that stop.
+# A shorter timeout would SIGKILL the coordinator mid-release and leave the
+# listener polling, which is the double-poll this release exists to prevent.
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+# Author: DawsonLin
+# Purpose: Keep this project's dependency lock file in the repository.
+#
+# The repository root ignores every *.lock file, because most lock files in this
+# tree are runtime artefacts. A dependency lock file is different: it pins the
+# exact versions both hosts install, so committing it is what makes the two
+# deployments identical. Re-including it here keeps the root rule untouched for
+# every other project in the tree.
+!uv.lock
+
+# The operator configuration carries the shared secret, so it must never be
+# committed. Only the template is tracked.
+config/failover.env

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Author: DawsonLin
+# Email: lin_dongsen@126.com
+# Created: 2026-11-26
+# Purpose: Seed the operator configuration after unpacking the package.
+#
+# The service is deliberately NOT started or enabled here. The coordinator
+# refuses to start without a shared secret, and only the operator knows that
+# value, so starting it now would only produce a restart loop.
+#
+# config/failover.env is NOT a conffile. dpkg removes a conffile on purge, and
+# that file holds the shared secret; losing it would force a coordinated
+# re-provisioning of both hosts. It is seeded once from the shipped template and
+# then owned by the operator.
+
+set -euo pipefail
+
+INSTALL_DIR="__INSTALL_DIR__"
+CONFIG_DIR="${INSTALL_DIR}/config"
+CONFIG_FILE="${CONFIG_DIR}/failover.env"
+TEMPLATE="${CONFIG_DIR}/failover.env.example"
+
+function log() {
+    echo "[topsailai-weixin-failover] $*"
+}
+
+install -d -m 0755 "${CONFIG_DIR}"
+
+# An existing file is never touched: on upgrade it already holds the secret, and
+# on a reinstall the operator may have edited it.
+if [[ -f "${CONFIG_FILE}" ]]; then
+    log "keeping the existing ${CONFIG_FILE}"
+else
+    if [[ ! -f "${TEMPLATE}" ]]; then
+        log "ERROR: missing ${TEMPLATE}; cannot seed the configuration" >&2
+        exit 1
+    fi
+    # 0600 because the file carries the shared secret once the operator fills it.
+    install -m 0600 "${TEMPLATE}" "${CONFIG_FILE}"
+    log "seeded ${CONFIG_FILE} from the template"
+fi
+
+log "installed under ${INSTALL_DIR}"
+log "next: edit ${CONFIG_FILE} and set ROLE, SECRET and the role-specific address"
+log "then: ${INSTALL_DIR}/scripts/install-service.sh primary|secondary   (as root)"
+
+exit 0

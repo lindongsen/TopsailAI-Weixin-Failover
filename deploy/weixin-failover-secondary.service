@@ -1,0 +1,28 @@
+# Author: DawsonLin
+# Purpose: Run the failover coordinator in the secondary role on the standby host.
+#
+# This unit owns the decision to start and stop topsailai-weixin.service. The
+# bridge unit must NOT be enabled at boot on this host, because an enabled bridge
+# would poll before any permission decision was made.
+
+[Unit]
+Description=WeChat bridge failover coordinator (secondary)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=__CONFIG_FILE__
+# The package is not installed into the environment: it has no build system and
+# no runtime dependencies, so the source tree is put on the import path instead.
+# This keeps the unit working on a host that cannot reach a package index.
+Environment=PYTHONPATH=__PROJECT_DIR__/src
+ExecStart=__UV__ run --quiet --project __PROJECT_DIR__ python -m weixin_failover.cli
+Restart=always
+RestartSec=5
+# Stopping the bridge can take up to the bridge's own stop timeout, so this unit
+# allows more time than the bridge unit does.
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

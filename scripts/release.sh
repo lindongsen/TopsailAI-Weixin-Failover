@@ -113,11 +113,16 @@ release_version="$version-$REVISION"
 release_tag="v$version"
 
 # A tag is never moved, so an existing tag means this version is already
-# released. The refusal names the remedy: a repackaging takes a higher revision
-# and no second tag.
+# released. Check if it points to HEAD (idempotent skip) or a different commit (refuse).
 if [ -n "$(git tag --list "$release_tag")" ]; then
-    next_revision=$((REVISION + 1))
-    fail "tag [$release_tag] already exists; a tag is never moved. To repackage the already-released version $version, run: make release REVISION=$next_revision"
+    tag_commit=$(git rev-list -n1 "$release_tag")
+    head_commit=$(git rev-parse HEAD)
+    if [ "$tag_commit" = "$head_commit" ]; then
+        echo "release: tag [$release_tag] already points at HEAD; nothing to release"
+        exit 0
+    else
+        fail "tag [$release_tag] exists but points at $tag_commit, not HEAD ($head_commit); a tag is never moved or duplicated, ship a new version instead"
+    fi
 fi
 
 # The remote is checked as well as the local repository, because a tag pushed by
